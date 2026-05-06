@@ -2,11 +2,18 @@
 
 from pydantic import Field
 
+from scope.core.pipelines.artifacts import HuggingfaceRepoArtifact
 from scope.core.pipelines.base_schema import (
     BasePipelineConfig,
     ModeDefaults,
     ui_field_config,
 )
+
+# HF repo id for the NOVA checkpoint. Kept as a module constant so the
+# pipeline implementation can reference the same repo name when resolving
+# the local install path under the Scope models directory.
+NOVA_HF_REPO_ID = "BAAI/nova-d48w1024-osp480"
+NOVA_LOCAL_DIR_NAME = NOVA_HF_REPO_ID.split("/")[-1]
 
 
 class NovaConfig(BasePipelineConfig):
@@ -19,6 +26,23 @@ class NovaConfig(BasePipelineConfig):
     pipeline_version = "0.1.0"
     docs_url = "https://github.com/baaivision/NOVA"
     estimated_vram_gb = 10.0
+    # NOVA loads as a multi-component diffusers pipeline. List the
+    # ``model_index.json`` plus each subfolder so Scope's downloader stages
+    # the full repo under ``<models_dir>/nova-d48w1024-osp480`` before the
+    # pipeline is instantiated, instead of HF-Hub fetching on first call.
+    artifacts = [
+        HuggingfaceRepoArtifact(
+            repo_id=NOVA_HF_REPO_ID,
+            files=[
+                "model_index.json",
+                "scheduler",
+                "text_encoder",
+                "tokenizer",
+                "transformer",
+                "vae",
+            ],
+        ),
+    ]
 
     inputs: list[str] = []
     outputs: list[str] = ["video"]

@@ -14,9 +14,10 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import torch
 
+from scope.core.config import get_model_file_path
 from scope.core.pipelines.interface import Pipeline
 
-from .schema import NovaConfig
+from .schema import NOVA_HF_REPO_ID, NOVA_LOCAL_DIR_NAME, NovaConfig
 
 if TYPE_CHECKING:
     from scope.core.pipelines.base_schema import BasePipelineConfig
@@ -34,7 +35,10 @@ def _pick_device_and_dtype() -> tuple[torch.device, torch.dtype]:
     """
     if torch.cuda.is_available():
         return torch.device("cuda"), torch.float16
-    if getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available():
+    if (
+        getattr(torch.backends, "mps", None) is not None
+        and torch.backends.mps.is_available()
+    ):
         return torch.device("mps"), torch.float32
     return torch.device("cpu"), torch.float32
 
@@ -65,7 +69,7 @@ class NovaPipeline(Pipeline):
     """Text-to-video pipeline backed by BAAI/NOVA."""
 
     @classmethod
-    def get_config_class(cls) -> type["BasePipelineConfig"]:
+    def get_config_class(cls) -> type[BasePipelineConfig]:
         return NovaConfig
 
     def __init__(
@@ -99,9 +103,7 @@ class NovaPipeline(Pipeline):
 
         if self.device.type == "cuda":
             # Help the allocator on smaller-VRAM cards. No-op elsewhere.
-            os.environ.setdefault(
-                "PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True"
-            )
+            os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
         elif self.device.type == "mps":
             # diffnext / diffusers occasionally hit ops that aren't yet
             # implemented for MPS. Allow PyTorch to fall those back to CPU
@@ -110,15 +112,27 @@ class NovaPipeline(Pipeline):
 
         from diffnext.pipelines import NOVAPipeline as _NOVAPipeline
 
-        model_id = "BAAI/nova-d48w1024-osp480"
+        # Load from the artifact path managed by Scope's downloader. We avoid
+        # passing the HF repo id directly because that would silently trigger
+        # an on-demand download to the HuggingFace cache when files are
+        # missing, bypassing Scope's progress tracking and offline guarantees.
+        model_path = get_model_file_path(NOVA_LOCAL_DIR_NAME)
+        if not (model_path / "model_index.json").is_file():
+            raise RuntimeError(
+                f"NOVA weights not found at {model_path}. Download them via "
+                f"Scope's model manager (artifact: {NOVA_HF_REPO_ID})."
+            )
         logger.info(
-            "Loading NOVA pipeline: %s on %s (%s)",
-            model_id,
+            "Loading NOVA pipeline from %s on %s (%s)",
+            model_path,
             self.device,
             self.dtype,
         )
         self._pipe = _NOVAPipeline.from_pretrained(
-            model_id, torch_dtype=self.dtype, trust_remote_code=True
+            str(model_path),
+            torch_dtype=self.dtype,
+            trust_remote_code=True,
+            local_files_only=True,
         )
         self._pipe = self._pipe.to(self.device)
         logger.info("NOVA pipeline ready on %s (%s)", self.device, self.dtype)
@@ -135,10 +149,13 @@ class NovaPipeline(Pipeline):
             prompt = "an abstract animated scene"
 
         seed = int(kwargs.get("base_seed", self.base_seed))
-        # MPS doesn't support a device-bound torch.Generator on older torch
-        # builds, so always seed with a CPU generator. Diffusers/diffnext
-        # propagate it correctly from CPU regardless of model device.
-        generator = torch.Generator(device="cpu").manual_seed(seed)
+        # diffnext uses the generator directly against model-device tensors
+        # (e.g. ``noise.normal_(generator=...)`` and
+        # ``empty_like(self.mask).uniform_(generator=...)``), and PyTorch
+        # requires the generator's device to match the tensor's. So pin the
+        # generator to the pipeline's device — CUDA/MPS/CPU all support a
+        # device-bound torch.Generator on modern PyTorch.
+        generator = torch.Generator(device=self.device).manual_seed(seed)
 
         max_latent_length = int(kwargs.get("max_latent_length", self.max_latent_length))
         num_inference_steps = int(
@@ -187,9 +204,14 @@ class NovaPipeline(Pipeline):
                 if tensor.max() > 1.5:
                     tensor = tensor / 255.0
 
-        if tensor.dim() == 4 and tensor.shape[1] in (1, 3) and tensor.shape[-1] not in (
-            1,
-            3,
+        if (
+            tensor.dim() == 4
+            and tensor.shape[1] in (1, 3)
+            and tensor.shape[-1]
+            not in (
+                1,
+                3,
+            )
         ):
             # (T, C, H, W) -> (T, H, W, C)
             tensor = tensor.permute(0, 2, 3, 1).contiguous()
