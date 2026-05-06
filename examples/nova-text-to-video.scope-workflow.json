@@ -1,0 +1,142 @@
+{
+  "format": "scope-workflow",
+  "format_version": "1.0",
+  "metadata": {
+    "name": "NOVA — Text to Video",
+    "created_at": "2026-05-06T09:00:00.000Z",
+    "scope_version": "0.2.4"
+  },
+  "pipelines": [
+    {
+      "pipeline_id": "nova",
+      "pipeline_version": "0.1.0",
+      "source": {
+        "type": "local",
+        "plugin_name": "scope-nova",
+        "plugin_version": "0.1.0",
+        "package_spec": "/home/user/scope-nova"
+      },
+      "loras": [],
+      "params": {
+        "height": 480,
+        "width": 768,
+        "max_latent_length": 9,
+        "num_inference_steps": 64,
+        "num_diffusion_steps": 25,
+        "guidance_scale": 5.0,
+        "motion_flow": 5.0,
+        "base_seed": 42,
+        "frame_rate": 12,
+        "input_mode": "text"
+      }
+    }
+  ],
+  "prompts": [
+    {
+      "text": "Many spotted jellyfish pulsating under water, vivid blue ocean, slow drifting motion, cinematic underwater lighting.",
+      "weight": 1
+    }
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "nova",
+        "type": "pipeline",
+        "pipeline_id": "nova",
+        "x": 300,
+        "y": 180,
+        "w": 240,
+        "h": 600
+      },
+      {
+        "id": "output",
+        "type": "sink",
+        "x": 660,
+        "y": 180,
+        "w": 500,
+        "h": 451
+      }
+    ],
+    "edges": [
+      {
+        "from": "nova",
+        "from_port": "video",
+        "to_node": "output",
+        "to_port": "video",
+        "kind": "stream"
+      }
+    ],
+    "ui_state": {
+      "nodes": [
+        {
+          "id": "primitive",
+          "type": "primitive",
+          "position": { "x": -200, "y": 510 },
+          "width": 240,
+          "height": 135,
+          "data": {
+            "label": "Prompt",
+            "nodeType": "primitive",
+            "valueType": "string",
+            "value": "Many spotted jellyfish pulsating under water, vivid blue ocean, slow drifting motion, cinematic underwater lighting.",
+            "parameterOutputs": [
+              { "name": "value", "type": "string", "defaultValue": "" }
+            ]
+          }
+        },
+        {
+          "id": "note",
+          "type": "note",
+          "position": { "x": -320, "y": -150 },
+          "width": 260,
+          "height": 220,
+          "data": {
+            "label": "Note",
+            "nodeType": "note",
+            "noteText": "NOVA — Text to Video\n\nNon-quantized autoregressive text-to-video. Each generation cycle produces a ~33-frame clip from the prompt below. First call takes ~30s; subsequent ones are similar.\n\nNeeds the scope-nova plugin installed (~/scope-nova).",
+            "locked": false,
+            "pinned": false
+          }
+        },
+        {
+          "id": "note_run",
+          "type": "note",
+          "position": { "x": 660, "y": -130 },
+          "width": 240,
+          "height": 130,
+          "data": {
+            "label": "Note",
+            "nodeType": "note",
+            "noteText": "Click Run in the upper-right.\n\nFirst clip arrives in ~30s. The model lazily downloads from HuggingFace on first load.",
+            "locked": false,
+            "pinned": false
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "xy-edge__primitiveparam:value-novaparam:__prompt",
+          "source": "primitive",
+          "sourceHandle": "param:value",
+          "target": "nova",
+          "targetHandle": "param:__prompt"
+        }
+      ],
+      "node_params": {
+        "nova": {
+          "height": 480,
+          "width": 768,
+          "max_latent_length": 9,
+          "num_inference_steps": 64,
+          "num_diffusion_steps": 25,
+          "guidance_scale": 5.0,
+          "motion_flow": 5.0,
+          "base_seed": 42,
+          "frame_rate": 12,
+          "input_mode": "text",
+          "__prompt": "Many spotted jellyfish pulsating under water, vivid blue ocean, slow drifting motion, cinematic underwater lighting."
+        }
+      }
+    }
+  }
+}
